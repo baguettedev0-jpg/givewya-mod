@@ -1,0 +1,45 @@
+name: Build GhostPulse
+on:
+  push:
+    paths: ['**.zip', 'src/**', '*.gradle', '.github/workflows/build.yml']
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.2.1'
+      - name: Extract ZIP and locate project
+        run: |
+          set -euo pipefail
+          shopt -s nullglob globstar
+          zips=(**/*.zip)
+          root=.
+          if [ ${#zips[@]} -gt 1 ]; then
+            echo "::error::Keep only one ZIP in the repository"; exit 1
+          elif [ ${#zips[@]} -eq 1 ]; then
+            unzip -q "${zips[0]}" -d "$RUNNER_TEMP/project"
+            root="$RUNNER_TEMP/project"
+          fi
+          file=$(find "$root" \( -name build.gradle -o -name build.gradle.kts \) -not -path '*/__MACOSX/*' | awk '{print length, $0}' | sort -n | head -1 | cut -d' ' -f2-)
+          [ -n "$file" ] || { echo "::error::No build.gradle found"; exit 1; }
+          echo "PROJECT_DIR=$(dirname "$file")" >> "$GITHUB_ENV"
+      - name: Build
+        run: gradle -p "$PROJECT_DIR" build --stacktrace
+      - name: Collect final JAR
+        run: |
+          mkdir -p dist
+          find "$PROJECT_DIR/build/libs" -name '*.jar' ! -name '*-sources.jar' ! -name '*-dev.jar' -exec cp {} dist/GhostPulse-Giveaway-Mod.jar \;
+          test -f dist/GhostPulse-Giveaway-Mod.jar
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GhostPulse-Giveaway-Mod
+          path: dist/GhostPulse-Giveaway-Mod.jar
+          if-no-files-found: error
